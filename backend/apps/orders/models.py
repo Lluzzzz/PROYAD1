@@ -1,0 +1,48 @@
+from django.db import models
+from django.conf import settings
+from apps.catalog.models import Product, Currency
+
+class Address(models.Model):
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="direcciones")
+    pais = models.CharField(max_length=80)
+    ciudad = models.CharField(max_length=80)
+    direccion = models.CharField(max_length=255)
+    codigo_postal = models.CharField(max_length=30, blank=True, null=True)
+    telefono = models.CharField(max_length=30)
+    estado = models.BooleanField(default=True)
+
+    def __str__(self):
+        return self.direccion
+
+class Order(models.Model):
+    ESTADO_CHOICES = (
+        ("PENDIENTE", "PENDIENTE"),
+        ("PAGADO", "PAGADO"),
+        ("EN_PREPARACION", "EN_PREPARACION"),
+        ("DESPACHADO", "DESPACHADO"),
+        ("ENTREGADO", "ENTREGADO"),
+        ("CANCELADO", "CANCELADO"),
+        ("DEVUELTO", "DEVUELTO"),
+    )
+
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="pedidos")
+    moneda = models.ForeignKey(Currency, on_delete=models.PROTECT, related_name="pedidos")
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    costo_envio = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    impuesto = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    total = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    estado = models.CharField(max_length=30, choices=ESTADO_CHOICES, default="PENDIENTE")
+    fecha_creacion = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Pedido {self.id}"
+
+class OrderDetail(models.Model):
+    pedido = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="detalles")
+    producto = models.ForeignKey(Product, on_delete=models.PROTECT, related_name="detalles_pedido")
+    cantidad = models.PositiveIntegerField()
+    precio_unitario = models.DecimalField(max_digits=12, decimal_places=2)
+    subtotal = models.DecimalField(max_digits=12, decimal_places=2)
+
+    def __str__(self):
+        return f"{self.producto.nombre} x {self.cantidad}"

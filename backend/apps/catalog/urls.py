@@ -1,0 +1,13 @@
+from django.urls import path, include
+from rest_framework.routers import DefaultRouter
+from .views import CategoryViewSet, CurrencyViewSet, LanguageViewSet, ProductViewSet
+
+router = DefaultRouter()
+router.register(r"categories", CategoryViewSet, basename="categories")
+router.register(r"currencies", CurrencyViewSet, basename="currencies")
+router.register(r"languages", LanguageViewSet, basename="languages")
+router.register(r"products", ProductViewSet, basename="products")
+
+urlpatterns = [
+    path("", include(router.urls)),
+]
