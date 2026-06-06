@@ -17,7 +17,7 @@ class ShippingSerializer(serializers.ModelSerializer):
             "estado",
             "fecha_creacion",
         ]
-        read_only_fields = ["id", "fecha_creacion"]
+        read_only_fields = ["id", "tracking", "fecha_creacion"]
 
     def validate_costo(self, value):
         if value < 0:
@@ -25,9 +25,9 @@ class ShippingSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        pedido = data.get("pedido")
+        pedido = data.get("pedido") or self.instance.pedido
 
-        if pedido and pedido.estado not in ["PAGADO", "EN_PREPARACION", "DESPACHADO"]:
+        if pedido.estado not in ["PAGADO", "EN_PREPARACION", "DESPACHADO"]:
             raise serializers.ValidationError("Solo se puede crear envio para pedidos pagados o en proceso")
 
         return data

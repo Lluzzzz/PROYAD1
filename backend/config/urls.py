@@ -12,6 +12,7 @@ urlpatterns = [
     path("api/", include("apps.shipping.urls")),
     path("api/", include("apps.billing.urls")),
     path("api/", include("apps.dashboard.urls")),
+    path("api/", include("apps.reports.urls")),
 ]
 
 urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

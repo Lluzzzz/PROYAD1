@@ -7,7 +7,7 @@ from .serializers import UserSerializer, RegisterSerializer, CustomTokenObtainPa
 from .permissions import IsAdmin
 
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.all().order_by("-id")
+    queryset = User.objects.select_related("pais", "idioma_preferido", "moneda_preferida").all().order_by("-id")
     serializer_class = UserSerializer
     permission_classes = [IsAdmin]
 
