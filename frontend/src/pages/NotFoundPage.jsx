@@ -6,9 +6,7 @@ function NotFoundPage() {
       <div>
         <h1>404</h1>
         <p>La pagina solicitada no existe</p>
-        <Link className="btn primary" to="/login">
-          Volver al inicio
-        </Link>
+        <Link className="btn primary" to="/login">Volver</Link>
       </div>
     </div>
   );

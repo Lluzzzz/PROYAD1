@@ -3,12 +3,8 @@ function ConfirmBox({ message, onConfirm, onCancel }) {
     <div className="confirm-box">
       <p>{message}</p>
       <div>
-        <button className="btn ghost" type="button" onClick={onCancel}>
-          Cancelar
-        </button>
-        <button className="btn danger" type="button" onClick={onConfirm}>
-          Eliminar
-        </button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="btn danger" onClick={onConfirm}>Eliminar</button>
       </div>
     </div>
   );

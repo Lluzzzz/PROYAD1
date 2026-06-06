@@ -1,6 +1,6 @@
 {
-  "name": "global-commerce-frontend",
-  "version": "1.0.0",
+  "name": "global-commerce-hub-frontend",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "scripts": {

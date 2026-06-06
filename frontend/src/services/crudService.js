@@ -2,8 +2,8 @@ import api from "./api";
 
 export function createCrudService(path) {
   return {
-    async list() {
-      const response = await api.get(path);
+    async list(params = {}) {
+      const response = await api.get(path, { params });
       return response.data;
     },
     async get(id) {
@@ -18,8 +18,16 @@ export function createCrudService(path) {
       const response = await api.put(`${path}${id}/`, payload);
       return response.data;
     },
+    async patch(id, payload) {
+      const response = await api.patch(`${path}${id}/`, payload);
+      return response.data;
+    },
     async remove(id) {
       const response = await api.delete(`${path}${id}/`);
+      return response.data;
+    },
+    async action(id, actionName, payload = {}) {
+      const response = await api.post(`${path}${id}/${actionName}/`, payload);
       return response.data;
     }
   };

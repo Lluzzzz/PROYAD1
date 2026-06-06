@@ -1,10 +1,7 @@
 from rest_framework import serializers
 from .models import Address, Cart, CartItem, Order, OrderDetail, OrderStatusHistory
-from apps.catalog.models import Product, TaxRule
 
 class AddressSerializer(serializers.ModelSerializer):
-    pais_nombre = serializers.CharField(source="pais.nombre", read_only=True)
-
     class Meta:
         model = Address
         fields = [
@@ -51,13 +48,13 @@ class CartItemSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        producto = data.get("producto") or self.instance.producto
-        cantidad = data.get("cantidad") or self.instance.cantidad
+        producto = data.get("producto") or getattr(self.instance, "producto", None)
+        cantidad = data.get("cantidad") or getattr(self.instance, "cantidad", None)
 
-        if not producto.estado:
+        if producto and not producto.estado:
             raise serializers.ValidationError("El producto no esta disponible")
 
-        if producto.stock < cantidad:
+        if producto and cantidad and producto.stock < cantidad:
             raise serializers.ValidationError("Stock insuficiente")
 
         return data

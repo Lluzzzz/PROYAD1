@@ -4,113 +4,63 @@ import PageHeader from "../components/PageHeader.jsx";
 import DataTable from "../components/DataTable.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
-import ConfirmBox from "../components/ConfirmBox.jsx";
+import { shippingStatus } from "../config/appConfig";
 import { orderService } from "../services/orderService";
 import { shippingService } from "../services/shippingService";
 import { getErrorMessage } from "../services/errorService";
-import { useNotification } from "../context/NotificationContext";
+import { useToast } from "../context/ToastContext.jsx";
 import { getCurrentRole } from "../services/authService";
-import { isZeroOrPositiveNumber, validateRequiredFields } from "../utils/validators";
 import { formatDate, formatMoney, normalizeList } from "../utils/formatters";
 
 function ShippingPage() {
-  const { notify } = useNotification();
+  const { notify } = useToast();
   const rol = getCurrentRole();
   const canManage = rol === "ADMIN" || rol === "LOGISTICA";
-  const canDelete = rol === "ADMIN";
   const [rows, setRows] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [form, setForm] = useState({ pedido: "", operador: "", tracking: "", pais_destino: "", costo: "", estado: "SIN_GUIA" });
-  const [errors, setErrors] = useState({});
-  const [editing, setEditing] = useState(null);
-  const [deleting, setDeleting] = useState(null);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({ pedido: "", operador: "", pais_destino: "", costo: "0", estado: "SIN_GUIA" });
 
-  async function loadData() {
+  async function load() {
     try {
-      const [shippingsData, ordersData] = await Promise.all([shippingService.list(), orderService.list()]);
-      setRows(normalizeList(shippingsData));
-      setOrders(normalizeList(ordersData));
+      const [shippingData, orderData] = await Promise.all([shippingService.list(), orderService.list()]);
+      setRows(normalizeList(shippingData));
+      setOrders(normalizeList(orderData));
     } catch (error) {
       notify("error", getErrorMessage(error));
     }
   }
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  useEffect(() => { load(); }, []);
 
-  function openCreate() {
-    setEditing(null);
-    setForm({ pedido: "", operador: "", tracking: `TRK-${Date.now()}`, pais_destino: "", costo: "0", estado: "SIN_GUIA" });
-    setErrors({});
-    setModalOpen(true);
-  }
-
-  function openEdit(row) {
-    setEditing(row);
-    setForm({ pedido: row.pedido || "", operador: row.operador || "", tracking: row.tracking || "", pais_destino: row.pais_destino || "", costo: row.costo || "", estado: row.estado || "SIN_GUIA" });
-    setErrors({});
-    setModalOpen(true);
-  }
-
-  function handleChange(event) {
+  function change(event) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
-    setErrors((current) => ({ ...current, [name]: "" }));
   }
 
-  function validate() {
-    const nextErrors = validateRequiredFields(form, ["pedido", "operador", "tracking", "pais_destino", "costo", "estado"]);
-
-    if (!nextErrors.costo && !isZeroOrPositiveNumber(form.costo)) {
-      nextErrors.costo = "No puede ser negativo";
-    }
-
-    setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
-  }
-
-  async function handleSubmit(event) {
+  async function submit(event) {
     event.preventDefault();
-
-    if (!validate()) {
-      notify("warning", "Revisa los datos del envio");
-      return;
-    }
-
-    const payload = { ...form, pedido: Number(form.pedido), costo: String(form.costo) };
-
     try {
-      if (editing) {
-        await shippingService.update(editing.id, payload);
-        notify("success", "Envio actualizado");
-      } else {
-        await shippingService.create(payload);
-        notify("success", "Envio creado");
-      }
-
-      setModalOpen(false);
-      loadData();
+      await shippingService.create({ ...form, pedido: Number(form.pedido), costo: String(form.costo) });
+      notify("success", "Envio creado");
+      setOpen(false);
+      load();
     } catch (error) {
       notify("error", getErrorMessage(error));
     }
   }
 
-  async function confirmDelete() {
+  async function changeStatus(row, estado) {
     try {
-      await shippingService.remove(deleting.id);
-      notify("success", "Envio eliminado");
-      setDeleting(null);
-      loadData();
+      await shippingService.action(row.id, "change-status", { estado });
+      notify("success", "Estado actualizado");
+      load();
     } catch (error) {
       notify("error", getErrorMessage(error));
     }
   }
 
   const orderOptions = orders.map((item) => ({ value: item.id, label: `Pedido ${item.id} - ${item.estado}` }));
-  const statusOptions = ["SIN_GUIA", "PREPARADO", "DESPACHADO", "EN_TRANSITO", "RETENIDO", "ENTREGADO", "DEVUELTO"].map((item) => ({ value: item, label: item }));
-
   const columns = [
     { key: "id", label: "ID" },
     { key: "pedido", label: "Pedido" },
@@ -124,37 +74,22 @@ function ShippingPage() {
 
   return (
     <section>
-      <PageHeader
-        title="Envios"
-        subtitle="Seguimiento logistico internacional"
-        action={
-          canManage ? (
-            <button className="btn primary" type="button" onClick={openCreate}>
-              <Plus size={18} />
-              Nuevo envio
-            </button>
-          ) : null
-        }
-      />
-      <DataTable columns={columns} rows={rows} onEdit={canManage ? openEdit : null} onDelete={canDelete ? setDeleting : null} />
-      {modalOpen && (
-        <Modal title={editing ? "Editar envio" : "Crear envio"} onClose={() => setModalOpen(false)}>
-          <form className="form-grid two" onSubmit={handleSubmit}>
-            <FormField label="Pedido" name="pedido" type="select" value={form.pedido} onChange={handleChange} options={orderOptions} error={errors.pedido} disabled={Boolean(editing)} />
-            <FormField label="Operador" name="operador" value={form.operador} onChange={handleChange} error={errors.operador} />
-            <FormField label="Tracking" name="tracking" value={form.tracking} onChange={handleChange} error={errors.tracking} disabled={Boolean(editing)} />
-            <FormField label="Pais destino" name="pais_destino" value={form.pais_destino} onChange={handleChange} error={errors.pais_destino} />
-            <FormField label="Costo" name="costo" type="number" value={form.costo} onChange={handleChange} error={errors.costo} />
-            <FormField label="Estado" name="estado" type="select" value={form.estado} onChange={handleChange} options={statusOptions} error={errors.estado} />
-            <button className="btn primary full" type="submit">
-              Guardar
-            </button>
+      <PageHeader title="Envios" subtitle="Tracking y seguimiento logistico" action={canManage ? <button type="button" className="btn primary" onClick={() => setOpen(true)}><Plus size={18} />Nuevo</button> : null} />
+      <DataTable columns={columns} rows={rows} actions={(row) => canManage ? (
+        <select className="table-select" value={row.estado} onChange={(event) => changeStatus(row, event.target.value)}>
+          {shippingStatus.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select>
+      ) : null} />
+      {open && (
+        <Modal title="Nuevo envio" onClose={() => setOpen(false)}>
+          <form className="form-grid two" onSubmit={submit}>
+            <FormField label="Pedido" name="pedido" type="select" value={form.pedido} onChange={change} options={orderOptions} />
+            <FormField label="Operador" name="operador" value={form.operador} onChange={change} />
+            <FormField label="Pais destino" name="pais_destino" value={form.pais_destino} onChange={change} />
+            <FormField label="Costo" name="costo" type="number" value={form.costo} onChange={change} />
+            <FormField label="Estado" name="estado" type="select" value={form.estado} onChange={change} options={shippingStatus} />
+            <button type="submit" className="btn primary full">Guardar</button>
           </form>
-        </Modal>
-      )}
-      {deleting && (
-        <Modal title="Confirmar eliminacion" onClose={() => setDeleting(null)}>
-          <ConfirmBox message={`Eliminar envio ${deleting.tracking}?`} onConfirm={confirmDelete} onCancel={() => setDeleting(null)} />
         </Modal>
       )}
     </section>

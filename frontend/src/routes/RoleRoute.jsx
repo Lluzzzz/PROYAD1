@@ -4,11 +4,7 @@ import { roleHomeMap } from "../config/appConfig";
 
 function RoleRoute({ roles, children }) {
   const rol = getCurrentRole();
-
-  if (!roles.includes(rol)) {
-    return <Navigate to={roleHomeMap[rol] || "/login"} replace />;
-  }
-
+  if (!roles.includes(rol)) return <Navigate to={roleHomeMap[rol] || "/login"} replace />;
   return children;
 }
 

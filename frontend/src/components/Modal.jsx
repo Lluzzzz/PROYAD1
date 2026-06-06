@@ -6,7 +6,7 @@ function Modal({ title, children, onClose }) {
       <div className="modal-card">
         <div className="modal-header">
           <h3>{title}</h3>
-          <button className="icon-button" type="button" onClick={onClose}>
+          <button type="button" className="icon-button" onClick={onClose}>
             <X size={18} />
           </button>
         </div>

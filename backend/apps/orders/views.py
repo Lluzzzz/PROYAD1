@@ -13,9 +13,11 @@ class AddressViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+
         if user.rol == "ADMIN":
-            return Address.objects.select_related("pais", "usuario").all().order_by("-id")
-        return Address.objects.select_related("pais").filter(usuario=user).order_by("-id")
+            return Address.objects.select_related("usuario").all().order_by("-id")
+
+        return Address.objects.filter(usuario=user).order_by("-id")
 
     def perform_create(self, serializer):
         serializer.save(usuario=self.request.user)
@@ -25,6 +27,13 @@ class CartViewSet(viewsets.GenericViewSet):
 
     def get_cart(self):
         cart, created = Cart.objects.get_or_create(usuario=self.request.user)
+
+        if created and not cart.moneda:
+            moneda = Currency.objects.filter(codigo="BOB", estado=True).first()
+            if moneda:
+                cart.moneda = moneda
+                cart.save()
+
         return cart
 
     @action(detail=False, methods=["get"], url_path="my-cart")
@@ -86,6 +95,7 @@ class CartViewSet(viewsets.GenericViewSet):
             return Response({"detail": "Item no encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
         serializer = CartItemSerializer(item, data={"producto": item.producto.id, "cantidad": cantidad})
+
         if serializer.is_valid():
             serializer.save()
             return Response(CartSerializer(cart).data)
@@ -111,28 +121,37 @@ class OrderViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         user = self.request.user
 
+        base_queryset = Order.objects.select_related(
+            "usuario",
+            "moneda",
+            "direccion",
+            "regla_envio"
+        ).prefetch_related(
+            "detalles",
+            "historial"
+        ).order_by("-id")
+
         if user.rol == "ADMIN":
-            return Order.objects.select_related("usuario", "moneda", "direccion", "regla_envio").prefetch_related("detalles", "historial").all().order_by("-id")
+            return base_queryset
 
         if user.rol == "LOGISTICA":
-            return Order.objects.select_related("usuario", "moneda", "direccion", "regla_envio").prefetch_related("detalles", "historial").filter(
-                estado__in=["PAGADO", "EN_PREPARACION", "DESPACHADO"]
-            ).order_by("-id")
+            return base_queryset.filter(estado__in=["PAGADO", "EN_PREPARACION", "DESPACHADO"])
 
         if user.rol == "ALMACEN":
-            return Order.objects.select_related("usuario", "moneda", "direccion", "regla_envio").prefetch_related("detalles", "historial").filter(
-                estado__in=["PAGADO", "EN_PREPARACION"]
-            ).order_by("-id")
+            return base_queryset.filter(estado__in=["PAGADO", "EN_PREPARACION"])
 
-        return Order.objects.select_related("usuario", "moneda", "direccion", "regla_envio").prefetch_related("detalles", "historial").filter(usuario=user).order_by("-id")
+        return base_queryset.filter(usuario=user)
 
     def get_permissions(self):
         if self.action == "destroy":
             return [IsAdmin()]
+
         if self.action in ["update", "partial_update"]:
             return [IsAdminOrLogisticaOrAlmacen()]
+
         if self.action in ["prepare_order", "complete_preparation"]:
             return [IsAdminOrAlmacen()]
+
         return super().get_permissions()
 
     def change_status(self, order, new_status, user, description):
@@ -155,6 +174,13 @@ class OrderViewSet(viewsets.ModelViewSet):
             descripcion=f"Pedido {order.id}: {old_status} a {new_status}"
         )
 
+        Notification.objects.create(
+            usuario=order.usuario,
+            tipo="PEDIDO",
+            titulo="Estado de pedido actualizado",
+            mensaje=f"El pedido {order.id} cambio de {old_status} a {new_status}"
+        )
+
     @action(detail=False, methods=["post"], url_path="checkout")
     def checkout(self, request):
         serializer = CheckoutSerializer(data=request.data, context={"request": request})
@@ -169,14 +195,17 @@ class OrderViewSet(viewsets.ModelViewSet):
         regla_envio_id = serializer.validated_data.get("regla_envio")
 
         try:
-            direccion = Address.objects.select_related("pais").get(id=direccion_id, usuario=user, estado=True)
-            moneda = Currency.objects.get(id=moneda_id, estado=True)
+            direccion = Address.objects.get(id=direccion_id, usuario=user, estado=True)
         except Address.DoesNotExist:
             return Response({"detail": "Direccion no valida"}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            moneda = Currency.objects.get(id=moneda_id, estado=True)
         except Currency.DoesNotExist:
             return Response({"detail": "Moneda no valida"}, status=status.HTTP_400_BAD_REQUEST)
 
         regla_envio = None
+
         if regla_envio_id:
             try:
                 regla_envio = ShippingRule.objects.get(id=regla_envio_id, estado=True)
@@ -192,6 +221,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             peso_total += item.producto.peso * item.cantidad
 
         costo_envio = Decimal("0.00")
+
         if regla_envio:
             costo_envio = regla_envio.costo_base + (regla_envio.costo_por_kg * peso_total)
 
@@ -214,6 +244,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         for item in cart.items.select_related("producto"):
             precio_unitario = item.producto.precio_base * moneda.tipo_cambio
+
             OrderDetail.objects.create(
                 pedido=order,
                 producto=item.producto,
@@ -245,6 +276,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         )
 
         cart.items.all().delete()
+
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["post"], url_path="prepare")
