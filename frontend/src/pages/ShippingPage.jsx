@@ -1,99 +1,16 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
-import PageHeader from "../components/PageHeader.jsx";
-import DataTable from "../components/DataTable.jsx";
-import Modal from "../components/Modal.jsx";
-import FormField from "../components/FormField.jsx";
-import { shippingStatus } from "../config/appConfig";
-import { orderService } from "../services/orderService";
-import { shippingService } from "../services/shippingService";
-import { getErrorMessage } from "../services/errorService";
-import { useToast } from "../context/ToastContext.jsx";
-import { getCurrentRole } from "../services/authService";
-import { formatDate, formatMoney, normalizeList } from "../utils/formatters";
+import { shippingService, shippingIncidentService } from "../services/mainServices";
+import { listData, errorMessage } from "../services/api";
+import DataTable from "../components/DataTable";
 
-function ShippingPage() {
-  const { notify } = useToast();
-  const rol = getCurrentRole();
-  const canManage = rol === "ADMIN" || rol === "LOGISTICA";
-  const [rows, setRows] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ pedido: "", operador: "", pais_destino: "", costo: "0", estado: "SIN_GUIA" });
-
-  async function load() {
-    try {
-      const [shippingData, orderData] = await Promise.all([shippingService.list(), orderService.list()]);
-      setRows(normalizeList(shippingData));
-      setOrders(normalizeList(orderData));
-    } catch (error) {
-      notify("error", getErrorMessage(error));
-    }
-  }
-
-  useEffect(() => { load(); }, []);
-
-  function change(event) {
-    const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
-  }
-
-  async function submit(event) {
-    event.preventDefault();
-    try {
-      await shippingService.create({ ...form, pedido: Number(form.pedido), costo: String(form.costo) });
-      notify("success", "Envio creado");
-      setOpen(false);
-      load();
-    } catch (error) {
-      notify("error", getErrorMessage(error));
-    }
-  }
-
-  async function changeStatus(row, estado) {
-    try {
-      await shippingService.action(row.id, "change-status", { estado });
-      notify("success", "Estado actualizado");
-      load();
-    } catch (error) {
-      notify("error", getErrorMessage(error));
-    }
-  }
-
-  const orderOptions = orders.map((item) => ({ value: item.id, label: `Pedido ${item.id} - ${item.estado}` }));
-  const columns = [
-    { key: "id", label: "ID" },
-    { key: "pedido", label: "Pedido" },
-    { key: "operador", label: "Operador" },
-    { key: "tracking", label: "Tracking" },
-    { key: "pais_destino", label: "Pais" },
-    { key: "costo", label: "Costo", render: (row) => formatMoney(row.costo) },
-    { key: "estado", label: "Estado" },
-    { key: "fecha_creacion", label: "Fecha", render: (row) => formatDate(row.fecha_creacion) }
-  ];
-
-  return (
-    <section>
-      <PageHeader title="Envios" subtitle="Tracking y seguimiento logistico" action={canManage ? <button type="button" className="btn primary" onClick={() => setOpen(true)}><Plus size={18} />Nuevo</button> : null} />
-      <DataTable columns={columns} rows={rows} actions={(row) => canManage ? (
-        <select className="table-select" value={row.estado} onChange={(event) => changeStatus(row, event.target.value)}>
-          {shippingStatus.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select>
-      ) : null} />
-      {open && (
-        <Modal title="Nuevo envio" onClose={() => setOpen(false)}>
-          <form className="form-grid two" onSubmit={submit}>
-            <FormField label="Pedido" name="pedido" type="select" value={form.pedido} onChange={change} options={orderOptions} />
-            <FormField label="Operador" name="operador" value={form.operador} onChange={change} />
-            <FormField label="Pais destino" name="pais_destino" value={form.pais_destino} onChange={change} />
-            <FormField label="Costo" name="costo" type="number" value={form.costo} onChange={change} />
-            <FormField label="Estado" name="estado" type="select" value={form.estado} onChange={change} options={shippingStatus} />
-            <button type="submit" className="btn primary full">Guardar</button>
-          </form>
-        </Modal>
-      )}
-    </section>
-  );
+const states = ["SIN_GUIA","GUIA_GENERADA","RECOGIDO_POR_OPERADOR","EN_TRANSITO","EN_ADUANA","RETENIDO","EN_REPARTO","ENTREGADO","NO_ENTREGADO","DEVUELTO"];
+const incidentTypes = ["PAQUETE_RETENIDO","DIRECCION_INCORRECTA","DEMORA_OPERADOR","PRODUCTO_DANADO","CLIENTE_AUSENTE","PEDIDO_DEVUELTO"];
+export default function ShippingPage({ incidentsOnly=false }) {
+  const [rows,setRows]=useState([]); const [error,setError]=useState(""); const [form,setForm]=useState({});
+  const service = incidentsOnly ? shippingIncidentService : shippingService;
+  const load=()=>service.list().then(d=>setRows(listData(d))).catch(e=>setError(errorMessage(e)));
+  useEffect(()=>{load();},[incidentsOnly]);
+  const actions = row => incidentsOnly ? <button className="soft" onClick={()=>service.action(row.id,"resolve").then(load)}>Resolver</button> : <><select onChange={e=>setForm({...form,[row.id]:e.target.value})}><option>Estado</option>{states.map(s=><option key={s}>{s}</option>)}</select><button className="soft" onClick={()=>service.action(row.id,"change-status",{estado:form[row.id]||"EN_TRANSITO"}).then(load)}>Cambiar</button><button className="soft" onClick={()=>service.action(row.id,"add-incident",{tipo:incidentTypes[0],descripcion:"Incidencia registrada"}).then(load)}>Incidencia</button></>;
+  const columns = incidentsOnly ? ["id","tracking","tipo","descripcion","resuelta","fecha_creacion"] : ["id","pedido","cliente","operador","tracking","estado","ubicacion_actual","fecha_estimada_entrega"];
+  return <section className="page"><h1>{incidentsOnly?"Incidencias logisticas":"Envios"}</h1>{error&&<div className="alert">{error}</div>}<DataTable rows={rows} columns={columns} actions={actions}/></section>;
 }
-
-export default ShippingPage;

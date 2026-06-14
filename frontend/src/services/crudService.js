@@ -1,33 +1,28 @@
 import api from "./api";
 
-export function createCrudService(path) {
+export function createCrudService(endpoint) {
   return {
-    async list(params = {}) {
-      const response = await api.get(path, { params });
+    async list() {
+      const response = await api.get(endpoint);
       return response.data;
     },
     async get(id) {
-      const response = await api.get(`${path}${id}/`);
+      const response = await api.get(`${endpoint}${id}/`);
       return response.data;
     },
-    async create(payload) {
-      const response = await api.post(path, payload);
+    async create(data) {
+      const response = await api.post(endpoint, data);
       return response.data;
     },
-    async update(id, payload) {
-      const response = await api.put(`${path}${id}/`, payload);
-      return response.data;
-    },
-    async patch(id, payload) {
-      const response = await api.patch(`${path}${id}/`, payload);
+    async update(id, data) {
+      const response = await api.patch(`${endpoint}${id}/`, data);
       return response.data;
     },
     async remove(id) {
-      const response = await api.delete(`${path}${id}/`);
-      return response.data;
+      await api.delete(`${endpoint}${id}/`);
     },
-    async action(id, actionName, payload = {}) {
-      const response = await api.post(`${path}${id}/${actionName}/`, payload);
+    async action(id, action, data = {}) {
+      const response = await api.post(`${endpoint}${id}/${action}/`, data);
       return response.data;
     }
   };
