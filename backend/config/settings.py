@@ -27,6 +27,8 @@ INSTALLED_APPS = [
     "apps.billing",
     "apps.dashboard",
     "apps.reports",
+    "apps.returns",
+    "apps.analytics"
 ]
 
 MIDDLEWARE = [
