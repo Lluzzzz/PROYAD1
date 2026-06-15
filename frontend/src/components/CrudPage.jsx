@@ -1,203 +1,133 @@
 import { useEffect, useState } from "react";
+import { Plus } from "lucide-react";
+import PageHeader from "./PageHeader.jsx";
+import DataTable from "./DataTable.jsx";
+import Modal from "./Modal.jsx";
+import FormField from "./FormField.jsx";
+import ConfirmBox from "./ConfirmBox.jsx";
+import { getErrorMessage } from "../services/errorService";
+import { useToast } from "../context/ToastContext.jsx";
+import { normalizeList } from "../utils/formatters";
+import { requiredErrors } from "../utils/validators";
 
-function listData(data) {
-  if (Array.isArray(data)) return data;
-  if (Array.isArray(data?.results)) return data.results;
-  if (Array.isArray(data?.data)) return data.data;
-  return [];
+function getFieldValue(row, field) {
+  const direct = row[field.name];
+  if (direct && typeof direct === "object") return direct.id || direct.value || "";
+  if (direct !== undefined && direct !== null) return direct;
+  if (row[`${field.name}_id`] !== undefined) return row[`${field.name}_id`];
+  return "";
 }
 
-function getValue(row, field) {
-  const value = row?.[field];
-
-  if (value === null || value === undefined || value === "") return "-";
-  if (typeof value === "boolean") return value ? "Activo" : "Inactivo";
-  if (typeof value === "object") return value.nombre || value.codigo || value.id || "-";
-
-  return String(value);
-}
-
-export default function CrudPage({ title, service, fields }) {
+function CrudPage({ title, subtitle, service, columns, fields, initialForm, required = [], mapPayload, loadOptions, canCreate = true, canEdit = true, canDelete = true, actions }) {
+  const { notify } = useToast();
   const [rows, setRows] = useState([]);
-  const [form, setForm] = useState({});
+  const [options, setOptions] = useState({});
+  const [form, setForm] = useState(initialForm);
+  const [errors, setErrors] = useState({});
   const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
 
-  async function load() {
+  async function loadData() {
     try {
       setLoading(true);
-      setError("");
-      const data = await service.list();
-      setRows(listData(data));
-    } catch (err) {
-      setError(err?.response?.data?.detail || "Error al cargar datos");
+      const [data, optionData] = await Promise.all([service.list(), loadOptions ? loadOptions() : Promise.resolve({})]);
+      setRows(normalizeList(data));
+      setOptions(optionData || {});
+    } catch (error) {
+      notify("error", getErrorMessage(error));
     } finally {
       setLoading(false);
     }
   }
 
-  useEffect(() => {
-    setForm({});
-    setEditing(null);
-    load();
-  }, [service]);
+  useEffect(() => { loadData(); }, []);
 
-  function handleChange(field, value) {
-    setForm((prev) => ({
-      ...prev,
-      [field]: value
-    }));
+  function openCreate() {
+    setEditing(null);
+    setForm(initialForm);
+    setErrors({});
+    setOpen(true);
   }
 
-  function startEdit(row) {
-    const nextForm = {};
+  function openEdit(row) {
+    const next = { ...initialForm };
+    fields.forEach((field) => { next[field.name] = getFieldValue(row, field); });
+    if ("estado" in next) next.estado = Boolean(row.estado ?? true);
+    setEditing(row);
+    setForm(next);
+    setErrors({});
+    setOpen(true);
+  }
 
+  function change(event) {
+    const { name, value, type, checked } = event.target;
+    setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value }));
+    setErrors((current) => ({ ...current, [name]: "" }));
+  }
+
+  function validate() {
+    const nextErrors = requiredErrors(form, required);
     fields.forEach((field) => {
-      const value = row[field];
-
-      if (value && typeof value === "object") {
-        nextForm[field] = value.id || "";
-      } else {
-        nextForm[field] = value ?? "";
+      if (field.validate) {
+        const message = field.validate(form[field.name], form);
+        if (message) nextErrors[field.name] = message;
       }
     });
-
-    setEditing(row.id);
-    setForm(nextForm);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    setErrors(nextErrors);
+    return Object.keys(nextErrors).length === 0;
   }
 
-  function cancelEdit() {
-    setEditing(null);
-    setForm({});
-  }
-
-  async function save() {
+  async function submit(event) {
+    event.preventDefault();
+    if (!validate()) {
+      notify("warning", "Revisa el formulario");
+      return;
+    }
+    const payload = mapPayload ? mapPayload(form, editing) : form;
     try {
-      setLoading(true);
-      setError("");
-
-      const payload = {};
-
-      fields.forEach((field) => {
-        if (form[field] !== undefined && form[field] !== "") {
-          payload[field] = form[field];
-        }
-      });
-
       if (editing) {
-        await service.update(editing, payload);
+        await service.patch(editing.id, payload);
+        notify("success", "Registro actualizado");
       } else {
         await service.create(payload);
+        notify("success", "Registro creado");
       }
-
-      setForm({});
-      setEditing(null);
-      await load();
-    } catch (err) {
-      const data = err?.response?.data;
-      setError(
-        typeof data === "string"
-          ? data
-          : data?.detail || JSON.stringify(data || "Error al guardar")
-      );
-    } finally {
-      setLoading(false);
+      setOpen(false);
+      loadData();
+    } catch (error) {
+      notify("error", getErrorMessage(error));
     }
   }
 
-  async function remove(id) {
-    const ok = window.confirm("Desea eliminar este registro?");
-    if (!ok) return;
-
+  async function confirmDelete() {
     try {
-      setLoading(true);
-      setError("");
-      await service.remove(id);
-      await load();
-    } catch (err) {
-      setError(err?.response?.data?.detail || "No se pudo eliminar");
-    } finally {
-      setLoading(false);
+      await service.remove(deleting.id);
+      notify("success", "Registro eliminado");
+      setDeleting(null);
+      loadData();
+    } catch (error) {
+      notify("error", getErrorMessage(error));
     }
   }
 
   return (
-    <main className="page">
-      <div className="pageHeader">
-        <div>
-          <h1>{title}</h1>
-        </div>
-        <button className="primaryButton" onClick={load} disabled={loading}>
-          Actualizar
-        </button>
-      </div>
-
-      {error && <div className="errorBox">{error}</div>}
-
-      <section className="formCard">
-        <div className="formGrid">
-          {fields.map((field) => (
-            <label key={field}>
-              <span>{field.replaceAll("_", " ")}</span>
-              <input
-                value={form[field] ?? ""}
-                onChange={(event) => handleChange(field, event.target.value)}
-              />
-            </label>
-          ))}
-          <button className="primaryButton" onClick={save} disabled={loading}>
-            {editing ? "Actualizar" : "Crear"}
-          </button>
-          {editing && (
-            <button className="secondaryButton" onClick={cancelEdit} disabled={loading}>
-              Cancelar
-            </button>
-          )}
-        </div>
-      </section>
-
-      <section className="tableCard">
-        {loading && <p>Cargando...</p>}
-
-        <table>
-          <thead>
-            <tr>
-              <th>id</th>
-              {fields.map((field) => (
-                <th key={field}>{field.replaceAll("_", " ")}</th>
-              ))}
-              <th>estado</th>
-              <th>acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td>{row.id}</td>
-                {fields.map((field) => (
-                  <td key={field}>{getValue(row, field)}</td>
-                ))}
-                <td>{getValue(row, "estado")}</td>
-                <td className="actions">
-                  <button className="editButton" onClick={() => startEdit(row)}>
-                    Editar
-                  </button>
-                  <button className="deleteButton" onClick={() => remove(row.id)}>
-                    Eliminar
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {!loading && rows.length === 0 && (
-              <tr>
-                <td colSpan={fields.length + 3}>No existen registros</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </section>
-    </main>
+    <section>
+      <PageHeader title={title} subtitle={subtitle} action={canCreate ? <button type="button" className="btn primary" onClick={openCreate}><Plus size={18} />Nuevo</button> : null} />
+      {loading ? <div className="loading-card">Cargando datos...</div> : <DataTable columns={columns} rows={rows} onEdit={canEdit ? openEdit : null} onDelete={canDelete ? setDeleting : null} actions={actions ? (row) => actions(row, loadData) : null} />}
+      {open && (
+        <Modal title={editing ? `Editar ${title}` : `Crear ${title}`} onClose={() => setOpen(false)}>
+          <form className="form-grid two" onSubmit={submit}>
+            {fields.map((field) => <FormField key={field.name} label={field.label} name={field.name} type={field.type} value={form[field.name]} onChange={change} options={field.options ? field.options(options) : field.staticOptions || []} error={errors[field.name]} />)}
+            {"estado" in form && <label className="check-field"><input type="checkbox" name="estado" checked={Boolean(form.estado)} onChange={change} />Activo</label>}
+            <button type="submit" className="btn primary full">Guardar</button>
+          </form>
+        </Modal>
+      )}
+      {deleting && <Modal title="Confirmar eliminacion" onClose={() => setDeleting(null)}><ConfirmBox message="Eliminar este registro?" onCancel={() => setDeleting(null)} onConfirm={confirmDelete} /></Modal>}
+    </section>
   );
 }
+
+export default CrudPage;

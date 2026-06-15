@@ -1,31 +1,13 @@
-import api from "./api";
+import { createCrudService } from "./crudService";
 
-function createService(endpoint) {
-  return {
-    async list() {
-      const response = await api.get(endpoint);
-      return response.data;
-    },
-    async create(data) {
-      const response = await api.post(endpoint, data);
-      return response.data;
-    },
-    async update(id, data) {
-      const response = await api.patch(`${endpoint}${id}/`, data);
-      return response.data;
-    },
-    async remove(id) {
-      await api.delete(`${endpoint}${id}/`);
-    }
-  };
-}
-
-export const countryService = createService("countries/");
-export const categoryService = createService("categories/");
-export const currencyService = createService("currencies/");
-export const languageService = createService("languages/");
-export const productService = createService("products/");
-export const taxRuleService = createService("tax-rules/");
-export const shippingRuleService = createService("shipping-rules/");
-export const exchangeRateService = createService("exchange-rates/");
-export const translationService = createService("translations/");
+export const countryService = createCrudService("countries/");
+export const categoryService = createCrudService("categories/");
+export const currencyService = createCrudService("currencies/");
+export const languageService = createCrudService("languages/");
+export const productService = createCrudService("products/");
+export const taxRuleService = createCrudService("tax-rules/");
+export const shippingRuleService = createCrudService("shipping-rules/");
+export const exchangeRateHistoryService = createCrudService("exchange-rates/");
+export const exchangeRateService = exchangeRateHistoryService;
+export const productTranslationService = createCrudService("translations/");
+export const translationService = productTranslationService;

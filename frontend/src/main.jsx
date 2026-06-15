@@ -1,11 +1,19 @@
 import React from "react";
-import { createRoot } from "react-dom/client";
+import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
-import "./styles/main.css";
+import { ToastProvider } from "./context/ToastContext.jsx";
+import { PreferenceProvider } from "./context/PreferenceContext.jsx";
+import "./styles/global.css";
 
-createRoot(document.getElementById("root")).render(
-  <BrowserRouter>
-    <App />
-  </BrowserRouter>
+ReactDOM.createRoot(document.getElementById("root")).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <ToastProvider>
+        <PreferenceProvider>
+          <App />
+        </PreferenceProvider>
+      </ToastProvider>
+    </BrowserRouter>
+  </React.StrictMode>
 );

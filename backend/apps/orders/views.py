@@ -1,4 +1,5 @@
 from rest_framework import viewsets, status
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -75,7 +76,6 @@ class CartItemViewSet(viewsets.ModelViewSet):
         item.delete()
         return Response({"detail": "Item eliminado correctamente"})
 
-
 class OrderViewSet(viewsets.ModelViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
@@ -93,11 +93,80 @@ class OrderViewSet(viewsets.ModelViewSet):
             "historial",
         ).order_by("-id")
 
-        if user.rol == "ADMIN":
+        if not user.is_authenticated:
+            return Order.objects.none()
+
+        if user.rol in ["ADMIN", "ALMACEN", "LOGISTICA"]:
             return queryset
 
         return queryset.filter(usuario=user)
 
+    def change_order_status(self, request, pk, new_status, message):
+        order = self.get_object()
+        previous_status = order.estado
+
+        order.estado = new_status
+        order.save()
+
+        OrderStatusHistory.objects.create(
+            pedido=order,
+            estado_anterior=previous_status,
+            estado_nuevo=new_status,
+            usuario=request.user,
+            descripcion=message,
+        )
+
+        Notification.objects.create(
+            usuario=order.usuario,
+            tipo="PEDIDO",
+            titulo="Estado de pedido actualizado",
+            mensaje=f"El pedido {order.id} cambio de {previous_status} a {new_status}",
+        )
+
+        Audit.objects.create(
+            usuario=request.user,
+            tabla="orders_order",
+            accion="UPDATE",
+            descripcion=f"Pedido {order.id} cambio de {previous_status} a {new_status}",
+        )
+
+        return Response(OrderSerializer(order).data)
+
+    @action(detail=True, methods=["post"], url_path="prepare")
+    def prepare(self, request, pk=None):
+        return self.change_order_status(
+            request,
+            pk,
+            "EN_PREPARACION",
+            "Pedido enviado a preparacion"
+        )
+
+    @action(detail=True, methods=["post"], url_path="dispatch")
+    def dispatch_order(self, request, pk=None):
+        return self.change_order_status(
+            request,
+            pk,
+            "DESPACHADO",
+            "Pedido despachado"
+        )
+
+    @action(detail=True, methods=["post"], url_path="deliver")
+    def deliver(self, request, pk=None):
+        return self.change_order_status(
+            request,
+            pk,
+            "ENTREGADO",
+            "Pedido entregado"
+        )
+
+    @action(detail=True, methods=["post"], url_path="cancel")
+    def cancel(self, request, pk=None):
+        return self.change_order_status(
+            request,
+            pk,
+            "CANCELADO",
+            "Pedido cancelado"
+        )
 
 class CheckoutView(APIView):
     permission_classes = [IsAuthenticated]
@@ -124,7 +193,7 @@ class CheckoutView(APIView):
         subtotal = sum(item.subtotal for item in cart.items.all())
 
         impuesto = 0
-        tax_rule = TaxRule.objects.filter(pais=direccion.pais, estado=True).first()
+        tax_rule = TaxRule.objects.filter(pais__nombre=direccion.pais, estado=True).first()
 
         if tax_rule:
             impuesto = subtotal * tax_rule.porcentaje / 100

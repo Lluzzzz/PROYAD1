@@ -1,63 +1,69 @@
-import { Navigate, Route, Routes } from "react-router-dom";
-import AppLayout from "./layouts/AppLayout";
-import LoginPage from "./pages/LoginPage";
-import GenericPage from "./pages/GenericPages";
-import PanelPage from "./pages/PanelPage";
-import AnalyticsPage from "./pages/AnalyticsPage";
-import CatalogPage from "./pages/CatalogPage";
-import CartPage from "./pages/CartPage";
-import ReportsPage from "./pages/ReportsPage";
-import InvoicesPage from "./pages/InvoicesPage";
-import ShippingPage from "./pages/ShippingPage";
-import ReturnsPage from "./pages/ReturnsPage";
-import RefundsPage from "./pages/RefundsPage";
-import { AddressesPage, AuditsPage, NotificationsPage, OrdersPage, PaymentsPage } from "./pages/SimplePages";
-import ErrorBoundary from "./components/ErrorBoundary";
-import { getRole, getUser } from "./services/authService";
+import { Routes, Route, Navigate } from "react-router-dom";
+import LoginPage from "./pages/LoginPage.jsx";
+import DashboardPage from "./pages/DashboardPage.jsx";
+import AnalyticsPage from "./pages/AnalyticsPage.jsx";
+import NotFoundPage from "./pages/NotFoundPage.jsx";
+import MainLayout from "./layouts/MainLayout.jsx";
+import ProtectedRoute from "./routes/ProtectedRoute.jsx";
+import RoleRoute from "./routes/RoleRoute.jsx";
+import AddressPage from "./pages/AddressPage.jsx";
+import ProductCatalogPage from "./pages/ProductCatalogPage.jsx";
+import CartPage from "./pages/CartPage.jsx";
+import OrderPage from "./pages/OrderPage.jsx";
+import PaymentPage from "./pages/PaymentPage.jsx";
+import ShippingPage from "./pages/ShippingPage.jsx";
+import ShippingIncidentPage from "./pages/ShippingIncidentPage.jsx";
+import InvoicePage from "./pages/InvoicePage.jsx";
+import ReportPage from "./pages/ReportPage.jsx";
+import AuditPage from "./pages/AuditPage.jsx";
+import NotificationPage from "./pages/NotificationPage.jsx";
+import ReturnsPage from "./pages/ReturnsPage.jsx";
+import RefundsPage from "./pages/RefundsPage.jsx";
+import { UserPage, CountryPage, CategoryPage, CurrencyPage, LanguagePage, ProductAdminPage, ProductTranslationPage, TaxRulePage, ShippingRulePage, ExchangeRateHistoryPage } from "./pages/AdminPages.jsx";
 
-function PrivateRoute({ children, roles }) {
-  const user = getUser();
-  const role = getRole(user);
-  if (!localStorage.getItem("token")) return <Navigate to="/login" replace />;
-  if (roles && !roles.includes(role)) return <Navigate to={role === "CLIENTE" ? "/catalog" : "/admin"} replace />;
-  return children;
-}
+function AdminOnly({ children }) { return <ProtectedRoute><RoleRoute roles={["ADMIN"]}><MainLayout>{children}</MainLayout></RoleRoute></ProtectedRoute>; }
+function ClientOnly({ children }) { return <ProtectedRoute><RoleRoute roles={["CLIENTE"]}><MainLayout>{children}</MainLayout></RoleRoute></ProtectedRoute>; }
+function LogisticsOnly({ children }) { return <ProtectedRoute><RoleRoute roles={["ADMIN", "LOGISTICA"]}><MainLayout>{children}</MainLayout></RoleRoute></ProtectedRoute>; }
+function AdminClient({ children }) { return <ProtectedRoute><RoleRoute roles={["ADMIN", "CLIENTE"]}><MainLayout>{children}</MainLayout></RoleRoute></ProtectedRoute>; }
+function AdminWarehouse({ children }) { return <ProtectedRoute><RoleRoute roles={["ADMIN", "ALMACEN"]}><MainLayout>{children}</MainLayout></RoleRoute></ProtectedRoute>; }
+function AnyRole({ children }) { return <ProtectedRoute><MainLayout>{children}</MainLayout></ProtectedRoute>; }
 
-export default function App() {
+function App() {
   return (
-    <ErrorBoundary>
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/" element={<PrivateRoute><AppLayout /></PrivateRoute>}>
-          <Route index element={<Navigate to="/admin" replace />} />
-          <Route path="admin" element={<PanelPage />} />
-          <Route path="analytics" element={<PrivateRoute roles={["ADMIN"]}><AnalyticsPage /></PrivateRoute>} />
-          <Route path="users" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="users" /></PrivateRoute>} />
-          <Route path="countries" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="countries" /></PrivateRoute>} />
-          <Route path="categories" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="categories" /></PrivateRoute>} />
-          <Route path="currencies" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="currencies" /></PrivateRoute>} />
-          <Route path="languages" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="languages" /></PrivateRoute>} />
-          <Route path="products" element={<PrivateRoute roles={["ADMIN","ALMACEN"]}><GenericPage type="products" /></PrivateRoute>} />
-          <Route path="tax-rules" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="taxRules" /></PrivateRoute>} />
-          <Route path="shipping-rules" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="shippingRules" /></PrivateRoute>} />
-          <Route path="exchange-rates" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="exchangeRates" /></PrivateRoute>} />
-          <Route path="translations" element={<PrivateRoute roles={["ADMIN"]}><GenericPage type="translations" /></PrivateRoute>} />
-          <Route path="catalog" element={<CatalogPage />} />
-          <Route path="cart" element={<PrivateRoute roles={["CLIENTE"]}><CartPage /></PrivateRoute>} />
-          <Route path="addresses" element={<PrivateRoute roles={["CLIENTE"]}><AddressesPage /></PrivateRoute>} />
-          <Route path="orders" element={<OrdersPage />} />
-          <Route path="payments" element={<PaymentsPage />} />
-          <Route path="shippings" element={<ShippingPage />} />
-          <Route path="incidents" element={<ShippingPage incidentsOnly />} />
-          <Route path="invoices" element={<InvoicesPage />} />
-          <Route path="returns" element={<ReturnsPage />} />
-          <Route path="refunds" element={<PrivateRoute roles={["ADMIN"]}><RefundsPage /></PrivateRoute>} />
-          <Route path="reports" element={<PrivateRoute roles={["ADMIN"]}><ReportsPage /></PrivateRoute>} />
-          <Route path="audits" element={<PrivateRoute roles={["ADMIN"]}><AuditsPage /></PrivateRoute>} />
-          <Route path="notifications" element={<NotificationsPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </ErrorBoundary>
+    <Routes>
+      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/admin" element={<AdminOnly><DashboardPage /></AdminOnly>} />
+      <Route path="/analytics" element={<AdminOnly><AnalyticsPage /></AdminOnly>} />
+      <Route path="/client" element={<ClientOnly><DashboardPage mode="client" /></ClientOnly>} />
+      <Route path="/logistics" element={<ProtectedRoute><RoleRoute roles={["LOGISTICA"]}><MainLayout><DashboardPage mode="logistics" /></MainLayout></RoleRoute></ProtectedRoute>} />
+      <Route path="/warehouse" element={<ProtectedRoute><RoleRoute roles={["ALMACEN"]}><MainLayout><DashboardPage mode="warehouse" /></MainLayout></RoleRoute></ProtectedRoute>} />
+      <Route path="/users" element={<AdminOnly><UserPage /></AdminOnly>} />
+      <Route path="/countries" element={<AdminOnly><CountryPage /></AdminOnly>} />
+      <Route path="/categories" element={<AdminOnly><CategoryPage /></AdminOnly>} />
+      <Route path="/currencies" element={<AdminOnly><CurrencyPage /></AdminOnly>} />
+      <Route path="/languages" element={<AdminOnly><LanguagePage /></AdminOnly>} />
+      <Route path="/admin-products" element={<AdminWarehouse><ProductAdminPage /></AdminWarehouse>} />
+      <Route path="/translations" element={<AdminOnly><ProductTranslationPage /></AdminOnly>} />
+      <Route path="/tax-rules" element={<AdminOnly><TaxRulePage /></AdminOnly>} />
+      <Route path="/shipping-rules" element={<AdminOnly><ShippingRulePage /></AdminOnly>} />
+      <Route path="/exchange-rates" element={<AdminOnly><ExchangeRateHistoryPage /></AdminOnly>} />
+      <Route path="/products" element={<AnyRole><ProductCatalogPage /></AnyRole>} />
+      <Route path="/cart" element={<ClientOnly><CartPage /></ClientOnly>} />
+      <Route path="/addresses" element={<AdminClient><AddressPage /></AdminClient>} />
+      <Route path="/orders" element={<AnyRole><OrderPage /></AnyRole>} />
+      <Route path="/payments" element={<AdminClient><PaymentPage /></AdminClient>} />
+      <Route path="/shippings" element={<AnyRole><ShippingPage /></AnyRole>} />
+      <Route path="/shipping-incidents" element={<LogisticsOnly><ShippingIncidentPage /></LogisticsOnly>} />
+      <Route path="/invoices" element={<AdminClient><InvoicePage /></AdminClient>} />
+      <Route path="/returns" element={<AdminClient><ReturnsPage /></AdminClient>} />
+      <Route path="/refunds" element={<AdminOnly><RefundsPage /></AdminOnly>} />
+      <Route path="/reports" element={<AdminOnly><ReportPage /></AdminOnly>} />
+      <Route path="/audits" element={<AdminOnly><AuditPage /></AdminOnly>} />
+      <Route path="/notifications" element={<AnyRole><NotificationPage /></AnyRole>} />
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
   );
 }
+
+export default App;
