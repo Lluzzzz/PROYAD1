@@ -2,8 +2,36 @@ import api from "./api";
 import { createCrudService } from "./crudService";
 
 export const addressService = createCrudService("addresses/");
-export const orderService = createCrudService("orders/");
 export const cartItemService = createCrudService("cart-items/");
+
+export const orderService = {
+  ...createCrudService("orders/"),
+
+  async action(id, action) {
+    const response = await api.post(`orders/${id}/${action}/`);
+    return response.data;
+  },
+
+  async prepare(id) {
+    const response = await api.post(`orders/${id}/prepare/`);
+    return response.data;
+  },
+
+  async dispatch(id) {
+    const response = await api.post(`orders/${id}/dispatch/`);
+    return response.data;
+  },
+
+  async deliver(id) {
+    const response = await api.post(`orders/${id}/deliver/`);
+    return response.data;
+  },
+
+  async cancel(id) {
+    const response = await api.post(`orders/${id}/cancel/`);
+    return response.data;
+  }
+};
 
 export async function getMyCart() {
   const response = await api.get("cart/");

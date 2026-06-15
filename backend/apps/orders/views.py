@@ -5,7 +5,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 
 from apps.dashboard.models import Audit, Notification
-from apps.catalog.models import Product, ShippingRule, TaxRule
+from apps.catalog.models import ShippingRule, TaxRule
 from .models import Address, Cart, CartItem, Order, OrderDetail, OrderStatusHistory
 from .serializers import (
     AddressSerializer,
@@ -32,7 +32,10 @@ class CartViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Cart.objects.filter(usuario=self.request.user).prefetch_related("items", "items__producto")
+        return Cart.objects.filter(usuario=self.request.user).prefetch_related(
+            "items",
+            "items__producto",
+        )
 
     def list(self, request):
         cart, created = Cart.objects.get_or_create(usuario=request.user)
@@ -76,6 +79,7 @@ class CartItemViewSet(viewsets.ModelViewSet):
         item.delete()
         return Response({"detail": "Item eliminado correctamente"})
 
+
 class OrderViewSet(viewsets.ModelViewSet):
     serializer_class = OrderSerializer
     permission_classes = [IsAuthenticated]
@@ -101,9 +105,26 @@ class OrderViewSet(viewsets.ModelViewSet):
 
         return queryset.filter(usuario=user)
 
-    def change_order_status(self, request, pk, new_status, message):
+    def change_order_status(self, request, new_status, message):
+        user = request.user
         order = self.get_object()
         previous_status = order.estado
+
+        if user.rol == "ALMACEN":
+            allowed_statuses = ["EN_PREPARACION", "LISTO_PARA_DESPACHO"]
+            if new_status not in allowed_statuses:
+                return Response(
+                    {"detail": "Almacén solo puede preparar pedidos y marcarlos como listos para despacho."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        if user.rol == "LOGISTICA":
+            allowed_statuses = ["DESPACHADO", "ENTREGADO"]
+            if new_status not in allowed_statuses:
+                return Response(
+                    {"detail": "Logística solo puede despachar y entregar pedidos."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         order.estado = new_status
         order.save()
@@ -112,7 +133,7 @@ class OrderViewSet(viewsets.ModelViewSet):
             pedido=order,
             estado_anterior=previous_status,
             estado_nuevo=new_status,
-            usuario=request.user,
+            usuario=user,
             descripcion=message,
         )
 
@@ -120,14 +141,14 @@ class OrderViewSet(viewsets.ModelViewSet):
             usuario=order.usuario,
             tipo="PEDIDO",
             titulo="Estado de pedido actualizado",
-            mensaje=f"El pedido {order.id} cambio de {previous_status} a {new_status}",
+            mensaje=f"El pedido {order.id} cambió de {previous_status} a {new_status}",
         )
 
         Audit.objects.create(
-            usuario=request.user,
+            usuario=user,
             tabla="orders_order",
             accion="UPDATE",
-            descripcion=f"Pedido {order.id} cambio de {previous_status} a {new_status}",
+            descripcion=f"Pedido {order.id} cambió de {previous_status} a {new_status}",
         )
 
         return Response(OrderSerializer(order).data)
@@ -136,37 +157,42 @@ class OrderViewSet(viewsets.ModelViewSet):
     def prepare(self, request, pk=None):
         return self.change_order_status(
             request,
-            pk,
             "EN_PREPARACION",
-            "Pedido enviado a preparacion"
+            "Pedido enviado a preparación",
+        )
+
+    @action(detail=True, methods=["post"], url_path="ready-for-dispatch")
+    def ready_for_dispatch(self, request, pk=None):
+        return self.change_order_status(
+            request,
+            "LISTO_PARA_DESPACHO",
+            "Pedido listo para despacho",
         )
 
     @action(detail=True, methods=["post"], url_path="dispatch")
     def dispatch_order(self, request, pk=None):
         return self.change_order_status(
             request,
-            pk,
             "DESPACHADO",
-            "Pedido despachado"
+            "Pedido despachado",
         )
 
     @action(detail=True, methods=["post"], url_path="deliver")
     def deliver(self, request, pk=None):
         return self.change_order_status(
             request,
-            pk,
             "ENTREGADO",
-            "Pedido entregado"
+            "Pedido entregado",
         )
 
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request, pk=None):
         return self.change_order_status(
             request,
-            pk,
             "CANCELADO",
-            "Pedido cancelado"
+            "Pedido cancelado",
         )
+
 
 class CheckoutView(APIView):
     permission_classes = [IsAuthenticated]
@@ -176,13 +202,20 @@ class CheckoutView(APIView):
         serializer.is_valid(raise_exception=True)
 
         user = request.user
-        cart = user.carrito
+        cart, created = Cart.objects.get_or_create(usuario=user)
+
+        if not cart.items.exists():
+            return Response(
+                {"detail": "El carrito está vacío."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         direccion_id = serializer.validated_data["direccion"]
         moneda_id = serializer.validated_data["moneda"]
         regla_envio_id = serializer.validated_data.get("regla_envio")
 
         direccion = Address.objects.get(id=direccion_id, usuario=user)
+
         regla_envio = None
         costo_envio = 0
 
@@ -190,10 +223,24 @@ class CheckoutView(APIView):
             regla_envio = ShippingRule.objects.get(id=regla_envio_id)
             costo_envio = regla_envio.costo_base
 
+        for item in cart.items.select_related("producto"):
+            if item.producto.stock < item.cantidad:
+                return Response(
+                    {
+                        "detail": f"Stock insuficiente para el producto {item.producto.nombre}."
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         subtotal = sum(item.subtotal for item in cart.items.all())
 
         impuesto = 0
-        tax_rule = TaxRule.objects.filter(pais__nombre=direccion.pais, estado=True).first()
+        pais_texto = str(direccion.pais).strip()
+
+        tax_rule = TaxRule.objects.filter(
+            pais__nombre__iexact=pais_texto,
+            estado=True,
+        ).first()
 
         if tax_rule:
             impuesto = subtotal * tax_rule.porcentaje / 100
@@ -248,4 +295,7 @@ class CheckoutView(APIView):
 
         cart.items.all().delete()
 
-        return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED)
+        return Response(
+            OrderSerializer(order).data,
+            status=status.HTTP_201_CREATED,
+        )

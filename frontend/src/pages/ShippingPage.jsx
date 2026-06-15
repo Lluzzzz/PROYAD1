@@ -1,127 +1,253 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Plus } from "lucide-react";
+import { AlertTriangle, CheckCircle, PackageCheck, Send, Truck, X } from "lucide-react";
 import PageHeader from "../components/PageHeader.jsx";
 import DataTable from "../components/DataTable.jsx";
 import Modal from "../components/Modal.jsx";
 import FormField from "../components/FormField.jsx";
-import { incidentTypes, shippingStatus } from "../config/appConfig";
-import { orderService } from "../services/orderService";
 import { shippingService } from "../services/shippingService";
+import { getCurrentRole } from "../services/authService";
 import { getErrorMessage } from "../services/errorService";
 import { useToast } from "../context/ToastContext.jsx";
-import { getCurrentRole } from "../services/authService";
-import { formatDate, formatMoney, normalizeList } from "../utils/formatters";
+import { formatDate, normalizeList } from "../utils/formatters";
 
-function ShippingPage() {
+function ShippingsPage() {
   const { notify } = useToast();
   const rol = getCurrentRole();
-  const canManage = rol === "ADMIN" || rol === "LOGISTICA";
+
+  const canManage = ["ADMIN", "LOGISTICA"].includes(rol);
+
   const [rows, setRows] = useState([]);
-  const [orders, setOrders] = useState([]);
-  const [open, setOpen] = useState(false);
-  const [incidentOpen, setIncidentOpen] = useState(null);
-  const [form, setForm] = useState({ pedido: "", operador: "", pais_destino: "", costo: "0", estado: "SIN_GUIA", ubicacion_actual: "Almacen central", observacion: "" });
-  const [incident, setIncident] = useState({ tipo: "DEMORA_OPERADOR", descripcion: "" });
+  const [incidentOpen, setIncidentOpen] = useState(false);
+  const [selectedShipping, setSelectedShipping] = useState(null);
+  const [incidentForm, setIncidentForm] = useState({
+    tipo: "RETRASO",
+    descripcion: ""
+  });
 
   async function load() {
     try {
-      const [shippingData, orderData] = await Promise.all([shippingService.list(), orderService.list()]);
-      setRows(normalizeList(shippingData));
-      setOrders(normalizeList(orderData));
+      const data = await shippingService.list();
+      setRows(normalizeList(data));
     } catch (error) {
       notify("error", getErrorMessage(error));
     }
   }
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+  }, []);
 
-  function change(event) {
-    const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+  async function changeStatus(row, estado, message) {
+    try {
+      await shippingService.changeStatus(row.id, estado);
+      notify("success", message);
+      load();
+    } catch (error) {
+      notify("error", getErrorMessage(error));
+    }
+  }
+
+  function openIncident(row) {
+    setSelectedShipping(row);
+    setIncidentForm({
+      tipo: "RETRASO",
+      descripcion: ""
+    });
+    setIncidentOpen(true);
   }
 
   function changeIncident(event) {
     const { name, value } = event.target;
-    setIncident((current) => ({ ...current, [name]: value }));
+    setIncidentForm((current) => ({
+      ...current,
+      [name]: value
+    }));
   }
 
-  async function submit(event) {
+  async function submitIncident(event) {
     event.preventDefault();
+
+    if (!incidentForm.descripcion.trim()) {
+      notify("error", "Debe ingresar una descripción para la incidencia");
+      return;
+    }
+
     try {
-      await shippingService.create({ ...form, pedido: Number(form.pedido), costo: String(form.costo) });
-      notify("success", "Envio creado");
-      setOpen(false);
+      await shippingService.addIncident(selectedShipping.id, {
+        tipo: incidentForm.tipo,
+        descripcion: incidentForm.descripcion
+      });
+
+      notify("success", "Incidencia registrada correctamente");
+      setIncidentOpen(false);
+      setSelectedShipping(null);
       load();
     } catch (error) {
       notify("error", getErrorMessage(error));
     }
   }
 
-  async function changeStatus(row, estado) {
-    try {
-      await shippingService.action(row.id, "change-status", { estado, ubicacion: row.ubicacion_actual || "Actualizado desde frontend", observacion: "Cambio desde panel logistico" });
-      notify("success", "Estado actualizado");
-      load();
-    } catch (error) {
-      notify("error", getErrorMessage(error));
-    }
+  function renderActions(row) {
+    if (!canManage) return null;
+
+    const estado = row.estado;
+
+    return (
+      <>
+        {estado === "PENDIENTE" && (
+          <>
+            <button
+              type="button"
+              className="icon-button action"
+              title="Preparar envío"
+              onClick={() => changeStatus(row, "EN_PREPARACION", "Envío enviado a preparación")}
+            >
+              <PackageCheck size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-button delete"
+              title="Cancelar envío"
+              onClick={() => changeStatus(row, "CANCELADO", "Envío cancelado")}
+            >
+              <X size={16} />
+            </button>
+          </>
+        )}
+
+        {estado === "EN_PREPARACION" && (
+          <>
+            <button
+              type="button"
+              className="icon-button action"
+              title="Despachar envío"
+              onClick={() => changeStatus(row, "DESPACHADO", "Envío despachado")}
+            >
+              <Send size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-button warning"
+              title="Registrar incidencia"
+              onClick={() => openIncident(row)}
+            >
+              <AlertTriangle size={16} />
+            </button>
+          </>
+        )}
+
+        {estado === "DESPACHADO" && (
+          <>
+            <button
+              type="button"
+              className="icon-button action"
+              title="Marcar en tránsito"
+              onClick={() => changeStatus(row, "EN_TRANSITO", "Envío marcado en tránsito")}
+            >
+              <Truck size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-button warning"
+              title="Registrar incidencia"
+              onClick={() => openIncident(row)}
+            >
+              <AlertTriangle size={16} />
+            </button>
+          </>
+        )}
+
+        {estado === "EN_TRANSITO" && (
+          <>
+            <button
+              type="button"
+              className="icon-button success"
+              title="Marcar como entregado"
+              onClick={() => changeStatus(row, "ENTREGADO", "Envío entregado")}
+            >
+              <CheckCircle size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-button warning"
+              title="Registrar incidencia"
+              onClick={() => openIncident(row)}
+            >
+              <AlertTriangle size={16} />
+            </button>
+          </>
+        )}
+      </>
+    );
   }
 
-  async function createIncident(event) {
-    event.preventDefault();
-    try {
-      await shippingService.action(incidentOpen.id, "add-incident", incident);
-      notify("success", "Incidencia registrada");
-      setIncidentOpen(null);
-      setIncident({ tipo: "DEMORA_OPERADOR", descripcion: "" });
-      load();
-    } catch (error) {
-      notify("error", getErrorMessage(error));
-    }
-  }
-
-  const orderOptions = orders.map((item) => ({ value: item.id, label: `Pedido ${item.id} - ${item.estado}` }));
   const columns = [
     { key: "id", label: "ID" },
     { key: "pedido", label: "Pedido" },
-    { key: "operador", label: "Operador" },
     { key: "tracking", label: "Tracking" },
-    { key: "pais_destino", label: "Pais" },
-    { key: "ubicacion_actual", label: "Ubicacion" },
-    { key: "costo", label: "Costo", render: (row) => formatMoney(row.costo) },
+    { key: "transportista", label: "Transportista" },
     { key: "estado", label: "Estado" },
-    { key: "fecha_estimada_entrega", label: "Entrega", render: (row) => formatDate(row.fecha_estimada_entrega) }
+    {
+      key: "fecha_envio",
+      label: "Fecha de envío",
+      render: (row) => formatDate(row.fecha_envio)
+    },
+    {
+      key: "fecha_entrega_estimada",
+      label: "Entrega estimada",
+      render: (row) => formatDate(row.fecha_entrega_estimada)
+    }
   ];
 
   return (
     <section>
-      <PageHeader title="Envios" subtitle="Tracking, estados logisticos e incidencias" action={canManage ? <button type="button" className="btn primary" onClick={() => setOpen(true)}><Plus size={18} />Nuevo</button> : null} />
-      <DataTable columns={columns} rows={rows} actions={(row) => canManage ? (
-        <>
-          <select className="table-select" value={row.estado} onChange={(event) => changeStatus(row, event.target.value)}>{shippingStatus.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select>
-          <button className="icon-button warning" onClick={() => setIncidentOpen(row)}><AlertTriangle size={16} /></button>
-        </>
-      ) : null} />
-      {open && (
-        <Modal title="Nuevo envio" onClose={() => setOpen(false)}>
-          <form className="form-grid two" onSubmit={submit}>
-            <FormField label="Pedido" name="pedido" type="select" value={form.pedido} onChange={change} options={orderOptions} />
-            <FormField label="Operador" name="operador" value={form.operador} onChange={change} />
-            <FormField label="Pais destino" name="pais_destino" value={form.pais_destino} onChange={change} />
-            <FormField label="Costo" name="costo" type="number" value={form.costo} onChange={change} />
-            <FormField label="Estado" name="estado" type="select" value={form.estado} onChange={change} options={shippingStatus} />
-            <FormField label="Ubicacion actual" name="ubicacion_actual" value={form.ubicacion_actual} onChange={change} />
-            <FormField label="Observacion" name="observacion" type="textarea" value={form.observacion} onChange={change} />
-            <button type="submit" className="btn primary full">Guardar</button>
-          </form>
-        </Modal>
-      )}
+      <PageHeader
+        title="Envíos"
+        subtitle="Gestión logística de despachos, tránsito, entregas e incidencias"
+      />
+
+      <DataTable
+        columns={columns}
+        rows={rows}
+        actions={(row) => renderActions(row)}
+      />
+
       {incidentOpen && (
-        <Modal title={`Registrar incidencia ${incidentOpen.tracking || ""}`} onClose={() => setIncidentOpen(null)}>
-          <form className="form-grid" onSubmit={createIncident}>
-            <FormField label="Tipo" name="tipo" type="select" value={incident.tipo} onChange={changeIncident} options={incidentTypes} />
-            <FormField label="Descripcion" name="descripcion" type="textarea" value={incident.descripcion} onChange={changeIncident} />
-            <button className="btn primary full" type="submit">Registrar incidencia</button>
+        <Modal
+          title="Registrar incidencia logística"
+          onClose={() => setIncidentOpen(false)}
+        >
+          <form className="form-grid" onSubmit={submitIncident}>
+            <FormField
+              label="Tipo de incidencia"
+              name="tipo"
+              type="select"
+              value={incidentForm.tipo}
+              onChange={changeIncident}
+              options={[
+                { value: "RETRASO", label: "Retraso" },
+                { value: "DAÑO", label: "Daño en producto" },
+                { value: "EXTRAVIO", label: "Extravío" },
+                { value: "DIRECCION_INCORRECTA", label: "Dirección incorrecta" },
+                { value: "OTRO", label: "Otro" }
+              ]}
+            />
+
+            <FormField
+              label="Descripción"
+              name="descripcion"
+              type="textarea"
+              value={incidentForm.descripcion}
+              onChange={changeIncident}
+            />
+
+            <button className="btn primary full" type="submit">
+              Registrar incidencia
+            </button>
           </form>
         </Modal>
       )}
@@ -129,4 +255,4 @@ function ShippingPage() {
   );
 }
 
-export default ShippingPage;
+export default ShippingsPage;
